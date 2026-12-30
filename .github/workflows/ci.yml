@@ -120,24 +120,3 @@ jobs:
         with:
           name: dist
           path: dist/
-
-  publish:
-    needs: [build]
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')  # Only runs on tags like v0.2.1
-    
-    environment: pypi  # Matches the environment in GitHub settings
-    
-    permissions:
-      id-token: write  # MANDATORY for Trusted Publishing
-      contents: write  # Needed to upload release assets
-    
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        # No password needed! Uses Trusted Publishing via id-token
