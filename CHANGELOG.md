@@ -5,6 +5,18 @@ All notable changes to RAGScore will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.8] - 2026-12-30
+
+### Security
+- Restrict MCP dataset and document reads to the server workspace and MCP
+  writes to its `output/` directory (issue #5). CLI and Python SDK paths are unchanged.
+- Set `RAGSCORE_WORK_DIR` to an existing dedicated, trusted directory before
+  startup (default: server working directory). Keep secrets out and do not
+  allow untrusted local users to modify the workspace during requests.
+- Pass workspace-relative paths for documents (PDF, TXT, MD, HTML) and JSONL
+  datasets, e.g. `output/generated_qas.jsonl`. Save paths are relative to
+  `output/`. Absolute paths, parent traversal and symlink redirects are rejected.
+
 ## [0.8.7] - 2026-05-26
 
 ### Added

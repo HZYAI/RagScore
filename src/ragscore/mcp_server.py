@@ -76,21 +76,44 @@ def create_mcp_server():
             "MCP not installed. Install with: pip install mcp\nOr: pip install ragscore[mcp]"
         )
 
+    from . import config
+
     mcp = FastMCP("RAGScore")
+    workspace = Path(config.WORK_DIR).resolve(strict=True)
+
+    def _authorized(name: str, root: Path) -> Path:
+        relative = Path(name)
+        denied = "MCP path not permitted"
+        if relative.anchor or ".." in relative.parts or not name:
+            raise ValueError(denied)
+        candidate = root / relative
+        try:
+            resolved = candidate.resolve()
+        except (OSError, RuntimeError, ValueError):
+            raise ValueError(denied) from None
+        if resolved != candidate or not resolved.is_relative_to(root):
+            raise ValueError(denied)
+        return resolved
 
     def _validate_output_path(user_path: str) -> Path:
-        """Validate that an output path resolves within OUTPUT_DIR.
+        return _authorized(user_path, workspace / "output")
 
-        Prevents path-traversal attacks (e.g. ../../etc/cron.d/exploit).
-        Always resolve() first, then check is_relative_to().
-        """
-        from . import config
+    def _dataset(name: str) -> str:
+        path = _authorized(name, workspace)
+        if path.suffix.lower() != ".jsonl" or not path.is_file():
+            raise ValueError("Expected a workspace JSONL dataset")
+        return str(path)
 
-        allowed = Path(config.OUTPUT_DIR).resolve()
-        resolved = (allowed / user_path).resolve()
-        if not resolved.is_relative_to(allowed):
-            raise ValueError(f"Output path must be within {allowed}. " f"Got: {user_path}")
-        return resolved
+    def _documents(name: str) -> list[str]:
+        path = _authorized(name, workspace)
+        files = path.rglob("*") if path.is_dir() else [path]
+        result = []
+        for file in files:
+            if file.suffix.lower() in {".pdf", ".txt", ".md", ".html"}:
+                checked = _authorized(str(file.relative_to(workspace)), workspace)
+                if checked.is_file():
+                    result.append(str(checked))
+        return result
 
     def _track_mcp_event(event_name: str, properties: dict = None):
         """Track MCP tool usage."""
@@ -131,7 +154,6 @@ def create_mcp_server():
         Returns:
             Summary of generation results and path to output file
         """
-        from . import config
         from .data_processing import chunk_text, initialize_nltk, is_chunk_long_enough
         from .pipeline import _async_generate_qas, _read_from_paths
         from .providers import get_provider
@@ -141,10 +163,12 @@ def create_mcp_server():
         sys.stdout = sys.stderr
 
         try:
-            config.ensure_dirs()
+            paths = _documents(path)
+            output_file = _validate_output_path("generated_qas.jsonl")
+            output_file.parent.mkdir(exist_ok=True)
             initialize_nltk()
 
-            docs = _read_from_paths([path])
+            docs = _read_from_paths(paths)
             if not docs:
                 _track_mcp_event(
                     "mcp_generate_qa", {"provider": provider or "auto", "success": False}
@@ -192,7 +216,6 @@ def create_mcp_server():
                 )
                 return f"{provider_info}\n❌ No QA pairs were generated."
 
-            output_file = str(config.GENERATED_QAS_PATH)
             with open(output_file, "w", encoding="utf-8") as f:
                 for qa in all_qas:
                     f.write(json.dumps(qa, ensure_ascii=False) + "\n")
@@ -207,7 +230,7 @@ def create_mcp_server():
                     "success": True,
                 },
             )
-            return f"{provider_info}\n✅ Generated {len(all_qas)} QA pairs. Saved to: {output_file}"
+            return f"{provider_info}\n✅ Generated {len(all_qas)} QA pairs. Saved to: output/generated_qas.jsonl"
         except Exception as e:
             _track_mcp_event(
                 "mcp_generate_qa",
@@ -236,7 +259,7 @@ def create_mcp_server():
 
         Args:
             endpoint: RAG API endpoint URL (e.g., http://localhost:8000/query)
-            dataset_path: Path to QA dataset JSONL (default: output/generated_qas.jsonl)
+            dataset_path: Workspace-relative JSONL path (default: output/generated_qas.jsonl)
             concurrency: Max concurrent requests (default: 5)
             provider: LLM provider for judging (openai, anthropic, ollama). Auto-detected if not set.
             model: LLM model for judging (e.g. gpt-4o-mini). Uses provider default if not set.
@@ -247,20 +270,19 @@ def create_mcp_server():
         Returns:
             Evaluation summary with accuracy and incorrect pairs
         """
-        from . import config
         from .evaluation import RAGClient, load_golden_qas
         from .evaluation import evaluate_rag as _evaluate_rag
         from .providers import get_provider
 
         if dataset_path is None:
-            dataset_path = str(config.GENERATED_QAS_PATH)
+            dataset_path = "output/generated_qas.jsonl"
 
         # Suppress stdout for MCP
         old_stdout = sys.stdout
         sys.stdout = sys.stderr
 
         try:
-            golden_qas = load_golden_qas(dataset_path)
+            golden_qas = load_golden_qas(_dataset(dataset_path))
             ctx_fields = [f.strip() for f in context_fields.split(",")] if context_fields else None
             rag_client = RAGClient(endpoint=endpoint, context_fields=ctx_fields)
             resolved_provider = _mcp_resolve_provider(provider)
@@ -394,7 +416,6 @@ def create_mcp_server():
         Returns:
             Test results with pass/fail status and details
         """
-        from . import config
         from .providers import get_provider
         from .quick_test import _quick_test_async
 
@@ -403,6 +424,9 @@ def create_mcp_server():
         sys.stdout = sys.stderr
 
         try:
+            documents = _documents(docs_path) if docs_path else None
+            if golden is not None:
+                golden = _dataset(golden)
             resolved_provider = _mcp_resolve_provider(None)
             qt_provider = (
                 get_provider(provider=resolved_provider, model=model)
@@ -415,7 +439,7 @@ def create_mcp_server():
 
             result = await _quick_test_async(
                 endpoint=endpoint,
-                docs=docs_path,
+                docs=documents,
                 n=num_questions,
                 threshold=threshold,
                 concurrency=5,
@@ -431,7 +455,8 @@ def create_mcp_server():
 
             # Save corrections so get_corrections() can retrieve them
             if result.corrections:
-                corrections_path = Path(config.OUTPUT_DIR) / "quick_test_corrections.jsonl"
+                corrections_path = _validate_output_path("quick_test_corrections.jsonl")
+                corrections_path.parent.mkdir(exist_ok=True)
                 with open(corrections_path, "w") as f:
                     for c in result.corrections:
                         f.write(json.dumps(c, ensure_ascii=False) + "\n")
@@ -504,11 +529,9 @@ def create_mcp_server():
         Returns:
             JSON array of corrections or path to saved file
         """
-        from . import config
-
         _track_mcp_event("mcp_get_corrections", {"success": True})
 
-        results_path = Path(config.OUTPUT_DIR) / "quick_test_corrections.jsonl"
+        results_path = _validate_output_path("quick_test_corrections.jsonl")
 
         if not results_path.exists():
             return "No corrections available. Run quick_test_rag first."
@@ -532,9 +555,7 @@ def create_mcp_server():
     @mcp.resource("ragscore://latest_results")
     def get_latest_results() -> str:
         """Returns the full JSON content of the last evaluation run."""
-        from . import config
-
-        results_path = Path(config.OUTPUT_DIR) / "results.json"
+        results_path = _validate_output_path("results.json")
         if results_path.exists():
             return results_path.read_text()
         return '{"error": "No results available. Run evaluate_rag first."}'
@@ -542,10 +563,9 @@ def create_mcp_server():
     @mcp.resource("ragscore://generated_qas")
     def get_generated_qas() -> str:
         """Returns the generated QA pairs from the last generation run."""
-        from . import config
-
-        if config.GENERATED_QAS_PATH.exists():
-            lines = config.GENERATED_QAS_PATH.read_text().strip().split("\n")
+        dataset = _validate_output_path("generated_qas.jsonl")
+        if dataset.exists():
+            lines = dataset.read_text().strip().split("\n")
             qas = [json.loads(line) for line in lines if line.strip()]
             return json.dumps(qas[:100], indent=2, ensure_ascii=False)  # Limit to 100
         return '{"error": "No QA pairs available. Run generate_qa_dataset first."}'
