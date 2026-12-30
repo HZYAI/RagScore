@@ -24,16 +24,19 @@ Configuration (claude_desktop_config.json):
 import json
 import platform
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Optional
 
 # Check if MCP is available
-try:
-    from mcp.server.fastmcp import FastMCP
-
-    MCP_AVAILABLE = True
-except ImportError:
-    MCP_AVAILABLE = False
+MCP_AVAILABLE = find_spec("mcp") is not None
+if MCP_AVAILABLE:
+    try:
+        from mcp.server.mcpserver import MCPServer
+    except ModuleNotFoundError as exc:
+        if exc.name != "mcp.server.mcpserver":
+            raise
+        from mcp.server.fastmcp import FastMCP as MCPServer
 
 
 def _mcp_resolve_provider(provider: Optional[str] = None) -> Optional[str]:
@@ -77,7 +80,7 @@ def create_mcp_server():
 
     from . import config
 
-    mcp = FastMCP("RAGScore")
+    mcp = MCPServer("RAGScore")
     workspace = Path(config.WORK_DIR).resolve(strict=True)
 
     def _authorized(name: str, root: Path) -> Path:

@@ -55,6 +55,7 @@ Average Score: 4.20/5.0
 
 ```bash
 pip install ragscore              # Core (works with Ollama)
+pip install "ragscore[mcp]"       # MCP SDK 1.x or 2.x (RAGScore >=0.8.9)
 pip install "ragscore[openai]"    # + OpenAI support
 pip install "ragscore[notebook]"  # + Jupyter/Colab support
 pip install "ragscore[all]"       # + All providers

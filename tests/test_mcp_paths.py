@@ -1,8 +1,35 @@
 import asyncio
+import sys
 
 import pytest
 
 from ragscore import config, evaluation
+
+
+def test_installed_server_stdio(tmp_path):
+    sdk = pytest.importorskip("mcp")
+    from mcp.client.stdio import stdio_client
+
+    async def check():
+        params = sdk.StdioServerParameters(
+            command=sys.executable,
+            args=["-I", "-m", "ragscore.mcp_server"],
+            env={"RAGSCORE_WORK_DIR": str(tmp_path), "RAGSCORE_NO_TELEMETRY": "1"},
+        )
+        async with stdio_client(params) as streams, sdk.ClientSession(*streams) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            assert {tool.name for tool in tools.tools} == {
+                "evaluate_rag",
+                "generate_qa_dataset",
+                "quick_test_rag",
+                "get_corrections",
+            }
+            assert len((await session.list_resources()).resources) == 2
+            result = await session.call_tool("get_corrections", {})
+            assert "No corrections" in result.content[0].text
+
+    asyncio.run(asyncio.wait_for(check(), timeout=30))
 
 
 @pytest.fixture

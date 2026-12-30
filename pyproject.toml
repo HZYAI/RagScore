@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ragscore"
-version = "0.8.8"
+version = "0.8.9"
 description = "The Fastest Way to Audit Your RAG - Generate QA datasets & evaluate RAG systems in Colab, Jupyter, or CLI. Privacy-first, any LLM, visual reports."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -84,7 +84,7 @@ notebook = [
 ]
 # --- MCP Server (AI Assistant Integration) ---
 mcp = [
-    "mcp>=1.0.0",
+    "mcp>=1.0.0,<3",
 ]
 # All providers (recommended)
 all = [
