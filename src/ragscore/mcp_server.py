@@ -34,7 +34,6 @@ try:
     MCP_AVAILABLE = True
 except ImportError:
     MCP_AVAILABLE = False
-    FastMCP = None
 
 
 def _mcp_resolve_provider(provider: Optional[str] = None) -> Optional[str]:
@@ -230,7 +229,10 @@ def create_mcp_server():
                     "success": True,
                 },
             )
-            return f"{provider_info}\n✅ Generated {len(all_qas)} QA pairs. Saved to: output/generated_qas.jsonl"
+            return (
+                f"{provider_info}\n✅ Generated {len(all_qas)} QA pairs. "
+                "Saved to: output/generated_qas.jsonl"
+            )
         except Exception as e:
             _track_mcp_event(
                 "mcp_generate_qa",

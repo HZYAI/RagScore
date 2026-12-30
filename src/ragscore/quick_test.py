@@ -105,6 +105,7 @@ class QuickTestResult:
         try:
             import matplotlib.pyplot as plt
             import numpy as np
+            from matplotlib.projections.polar import PolarAxes
         except ImportError:
             print("⚠️ Plotting requires matplotlib. Install with: pip install matplotlib")
             return
@@ -149,6 +150,7 @@ class QuickTestResult:
         if has_detailed:
             axes[2].remove()
             ax_radar = fig.add_subplot(1, n_panels, 3, polar=True)
+            assert isinstance(ax_radar, PolarAxes)
             metrics = _DETAILED_METRICS
             labels = [m.replace("_", " ").title() for m in metrics]
             avgs = []
